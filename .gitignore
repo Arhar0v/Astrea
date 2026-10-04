@@ -3,8 +3,8 @@
 
 # Данные, порождаемые запуском
 data/chroma/
-data/raw/*
-!data/raw/README.md
+#data/raw/*
+#!data/raw/README.md
 *.db
 security_logs.txt
 
@@ -17,3 +17,6 @@ venv/
 
 # Файл тестировки
 main.py
+
+# Задания по каждому семинару
+seminars/
