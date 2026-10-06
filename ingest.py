@@ -38,7 +38,7 @@ ingest.py — сбор исходных данных и наполнение в�
 
 import hashlib
 from pathlib import Path
-
+import re
 import config
 
 
@@ -71,11 +71,21 @@ def clean_text(text: str) -> str:
     Подсказка: начните с re.sub(r"-\n", "", text) и r"\s+" -> " ", посмотрите
     на результат глазами и добавьте правила под свои исходные данные.
     """
-    raise NotImplementedError("П2: реализуйте очистку текста")
+    text = "\n".join(line.strip() for line in text.split("\n") if line.strip() != "" and not line.strip().isdigit())  # убираем пробелы в начале и в конце строки
+    text = re.sub(r"\n(?!\d+[.)](?!\s*\d{2}\.\s*\d{2,4}))", " ", text)  # заменяем \n на пробел везде, где следующая строка не начинается с цифры
+    text = re.sub(r"\s{2,}", " ", text)  # замена двух и более любых пробельных символов (\n, \t,  , \r, \f и т.д) на один
+    return text
 
+def paragraph_end_idx(line) -> int:
+    """Определяет правый индекс среза в строке. Этот срез - номер параграфа"""
+    i = 0
+    while i < len(line) and line[i].isdigit():
+        i += 1
+        if i < len(line) and line[i] in [".", ")"]:
+            i += 1
+    return i
 
-def chunk_text(text: str, size: int = config.CHUNK_SIZE,
-               overlap: int = config.CHUNK_OVERLAP) -> list[str]:
+def chunk_text(text: str, size: int = config.CHUNK_SIZE, overlap: int = config.CHUNK_OVERLAP) -> list[str]:
     """Нарезать текст на чанки размером size с перекрытием overlap.
 
     Перекрытие нужно, чтобы мысль, попавшая на границу нарезки, не потерялась:
@@ -84,8 +94,20 @@ def chunk_text(text: str, size: int = config.CHUNK_SIZE,
     Следите за двумя вещами: шаг сдвига равен size - overlap (не size), и
     overlap обязан быть меньше size, иначе цикл не сойдётся.
     """
-    raise NotImplementedError("П2: реализуйте нарезку с перекрытием")
-
+    if overlap >= size:
+        raise ValueError(f"Overlap ({overlap}) должен быть меньше size ({size})")
+    step = size - overlap
+    chunks = []
+    for line in text.split("\n"):
+        paragraph = line[:paragraph_end_idx(line)]
+        paragraph = paragraph if paragraph else None
+        for i in range(0, len(line), step):
+            chunk = line[i:i + size]
+            if chunk.strip():  # не добавляем пустые чанки
+                chunks.append([chunk.strip(), paragraph])
+            if i + size >= len(line):  # дошли до конца — выходим
+                break
+    return chunks
 
 def detect_category(text: str, source: str) -> str:
     """Определить рубрику чанка.
@@ -97,7 +119,48 @@ def detect_category(text: str, source: str) -> str:
     Достаточно правил по имени файла и ключевым словам — LLM здесь не нужна.
     Пустых категорий быть не должно: заведите рубрику по умолчанию.
     """
-    raise NotImplementedError("П2: реализуйте рубрикацию")
+    rubrics = {
+        # Rates (ставки)
+        ## Ставки по кредитным операциям
+        "rates/loan_operations": ["% годовых", "процентная ставка", "процентн", "ставк", "беспроцентн",
+                                  "беспроцентный период", "платеж", "платежный период", "ставка по кредиту на операции",
+                                  "кредит на операции", "кредит на товар", "процент",
+                                  "#вместоденег"],
+        ## Ключевая ставка
+        "rates/key_rate_change": ["ключевая ставка", "снижение ставки", "соразмерное увеличение", "ключев", "ставк"
+                                  "процентные пункты", "уведомление об изменении", "процентн",
+                                  "#вместоденег"],
+        # Terms (условия)
+        ## Условия по лимитам кредита
+        "terms/credit_limits": ["лимит кредитования", "сумма кредита", "период рассрочки", "срок возврата кредита",
+                                "сумм", "срок",  "лимит", "рассрочк" "валюта кредита", "#вместоденег"],
+        ## Условия погашения
+        "terms/repayment_schedule": ["ежемесячный платеж", "дата погашения", "график платежей", "фиксированный платеж",
+                                     "единый ежемесячный платеж", "единый", "платежн", "график", "ежемесячн",
+                                     "фиксированн", "#вместоденег"],
+        # Penalties (штрафы)
+        "penalties": ["штраф", "неустойк", "пен", "просроч", "задолженност", "нарушен", "взыскан", "санкц", "пени",
+                      "долг", "#вместоденег"],
+        # Early_repayment (досрочное погашение)
+        ## Частичное погашение
+        "early_repayment/partial": ["частичн", "досрочн", "погашен", "пересчет", "график", "сокращен", "уменьшен",
+                                    "остаток", "период", "рассрочк", "#вместоденег"],
+        ## Полное погашение
+        "early_repayment/full": ["полн", "досрочн", "погашен", "возврат", "заявлен", "фактическ", "срок", "расторжен",
+                                 "закрыт", "договор", "#вместоденег"]
+    }
+    default_rubric = "general"
+    scores = {}
+    best_rubric = default_rubric
+    max_word_count = 0
+    for rubric, words in rubrics.items():
+        for word in words:
+            scores[rubric] = scores.get(rubric, 0) + text.count(word)
+            if scores[rubric] > max_word_count:
+                max_word_count = scores[rubric]
+                best_rubric = rubric
+    return best_rubric
+
 
 
 # --- Сборка индекса: готова ---
@@ -126,7 +189,7 @@ def ingest() -> int:
             if not cleaned:
                 continue
 
-            for chunk in chunk_text(cleaned):
+            for chunk, paragraph in chunk_text(cleaned):
                 # id детерминированный: одинаковый текст даёт один и тот же чанк,
                 # поэтому дубли не возникают даже внутри одного прогона
                 chunk_id = hashlib.sha1(
@@ -140,6 +203,7 @@ def ingest() -> int:
                         "source": path.name,
                         "page": page,
                         "category": detect_category(chunk, path.name),
+                        "paragraph": paragraph
                     }],
                 )
                 total += 1
