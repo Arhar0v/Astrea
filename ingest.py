@@ -100,7 +100,6 @@ def chunk_text(text: str, size: int = config.CHUNK_SIZE, overlap: int = config.C
     chunks = []
     for line in text.split("\n"):
         paragraph = line[:paragraph_end_idx(line)]
-        paragraph = paragraph if paragraph else None
         for i in range(0, len(line), step):
             chunk = line[i:i + size]
             if chunk.strip():  # не добавляем пустые чанки
@@ -227,8 +226,7 @@ def evaluate_retrieval(k: int = config.TOP_K) -> float:
     import json
 
     dataset_path = Path(__file__).parent / "gold_dataset.json"
-    cases = [c for c in json.loads(dataset_path.read_text(encoding="utf-8"))
-             if c.get("expected_sources")]
+    cases = [c for c in json.loads(dataset_path.read_text(encoding="utf-8")) if c.get("expected_sources")]
 
     if not cases:
         print("В gold_dataset.json нет вопросов с expected_sources — замерять нечего (П2).")

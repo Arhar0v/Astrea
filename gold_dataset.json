@@ -1,35 +1,91 @@
 [
   {
     "id": 1,
-    "question": "ЗАМЕНИТЕ (П2): вопрос, ответ на который прямо есть в корпусе",
-    "expected_sources": ["имя_файла.pdf"],
+    "question": "Я потерял карту «#ВМЕСТОДЕНЕГ». Сколько стоит выдача новой карты?",
+    "expected_sources": ["TAR_CRED_CARD_2026_09_21.pdf"],
     "expected": "",
     "type": "direct"
   },
   {
     "id": 2,
-    "question": "ЗАМЕНИТЕ (П2): вопрос, ответ на который лежит в другом файле",
-    "expected_sources": ["другой_файл.pdf"],
+    "question": "Сколько стоит положить деньги на карту #ВМЕСТОДЕНЕГ через кассу в отделении?",
+    "expected_sources": ["TAR_CRED_CARD_2026_09_21.pdf"],
     "expected": "",
     "type": "direct"
   },
   {
     "id": 3,
-    "question": "ЗАМЕНИТЕ (П2): вопрос на стыке двух разделов базы знаний",
-    "expected_sources": ["имя_файла.pdf", "другой_файл.pdf"],
+    "question": "Сколько по времени может занимать рассмотрение заявления на выдачу кредита?",
+    "expected_sources": ["memo_vmestodeneg.pdf"],
+    "expected": "",
+    "type": "direct"
+  },
+  {
+    "id": 4,
+    "question": "Какие документы нужны, чтобы подать заявку на получение карты?",
+    "expected_sources": ["memo_vmestodeneg.pdf"],
+    "expected": "",
+    "type": "direct"
+  },
+  {
+    "id": 5,
+    "question": "Что такое платежный период?",
+    "expected_sources": ["ou_kvd_31032025.pdf"],
+    "expected": "",
+    "type": "direct"
+  },
+  {
+    "id": 6,
+    "question": "Можно ли увеличить лимит по карте #ВМЕСТОДЕНЕГ, и при каких условиях?",
+    "expected_sources": ["ou_kvd_31032025.pdf"],
+    "expected": "",
+    "type": "direct"
+  },
+  {
+    "id": 7,
+    "question": "Хочу погасить кредит по карте досрочно. Что для этого нужно?",
+    "expected_sources": ["ou_kvd_31032025.pdf"],
+    "expected": "",
+    "type": "direct"
+  },
+  {
+    "id": 8,
+    "question": "Какой штраф предусмотрен за просрочку платежа по карте «#ВМЕСТОДЕНЕГ» и от чего зависит его размер?",
+    "expected_sources": ["memo_vmestodeneg.pdf", "ou_kvd_31032025.pdf"],
     "expected": "",
     "type": "cross_section"
   },
   {
-    "id": 4,
-    "question": "ЗАМЕНИТЕ (П2): вопрос с неоднозначной формулировкой",
-    "expected_sources": ["имя_файла.pdf"],
+    "id": 9,
+    "question": "Какая ставка по карте #ВМЕСТОДЕНЕГ и есть ли период, когда проценты не начисляются?",
+    "expected_sources": ["memo_vmestodeneg.pdf", "ou_kvd_31032025.pdf"],
+    "expected": "",
+    "type": "cross_section"
+  },
+  {
+    "id": 10,
+    "question": "Я вернул товар. Что с кредитом?",
+    "expected_sources": ["ou_kvd_31032025.pdf"],
     "expected": "",
     "type": "ambiguous"
   },
   {
-    "id": 5,
-    "question": "ЗАМЕНИТЕ (П2): вопрос, ответа на который в корпусе НЕТ",
+    "id": 11,
+    "question": "Если я не успел вовремя, мне теперь что будет?",
+    "expected_sources": ["memo_vmestodeneg.pdf", "ou_kvd_31032025.pdf"],
+    "expected": "",
+    "type": "ambiguous"
+  },
+  {
+    "id": 12,
+    "question": "Говорят, ставку по карте могут пересмотреть, если Центробанк что-то поменяет. Это так?",
+    "expected_sources": ["ou_kvd_31032025.pdf"],
+    "expected": "",
+    "type": "ambiguous"
+  },
+  {
+    "id": 13,
+    "question": "Какая процентная ставка установлена по моему договору?",
     "expected_sources": [],
     "expected": "В базе знаний нет ответа на этот вопрос",
     "type": "out_of_scope"
