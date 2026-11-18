@@ -191,9 +191,7 @@ def ingest() -> int:
             for chunk, paragraph in chunk_text(cleaned):
                 # id детерминированный: одинаковый текст даёт один и тот же чанк,
                 # поэтому дубли не возникают даже внутри одного прогона
-                chunk_id = hashlib.sha1(
-                    f"{path.name}:{page}:{chunk}".encode("utf-8")
-                ).hexdigest()
+                chunk_id = hashlib.sha1(f"{path.name}:{page}:{chunk}".encode("utf-8")).hexdigest()
 
                 collection.upsert(
                     ids=[chunk_id],

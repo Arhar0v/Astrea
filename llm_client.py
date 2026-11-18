@@ -26,6 +26,10 @@ llm_client.py — доступ к языковой модели за общим 
 работа, сданная на LLM_BACKEND=fake, не принимается.
 """
 
+import math
+import re
+
+import requests
 import config
 from contracts import LLMClient
 
@@ -66,6 +70,7 @@ class OllamaClient:
     def __init__(self):
         self.model = config.OLLAMA_MODEL
         self.host = config.OLLAMA_HOST
+        self.timeout = getattr(config, "OLLAMA_TIMEOUT", 300)
 
     def generate(self, messages: list[dict], temperature: float = 0.3) -> str:
         """POST на {host}/api/chat с телом {"model", "messages", "stream": False}.
@@ -74,11 +79,44 @@ class OllamaClient:
         У reasoning-моделей ответ приходит с блоком <think>...</think> — решите,
         показывать его пользователю или вырезать, и обоснуйте выбор на защите.
         """
-        raise NotImplementedError("П4: реализуйте вызов Ollama")
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "options": {"temperature": temperature},
+        }
+        try:
+            response = requests.post(
+                f"{self.host}/api/chat",
+                json=payload,
+                timeout=self.timeout,
+            )
+            response.raise_for_status()
+            data = response.json()
+            content = data.get("message", {}).get("content")
+            if not isinstance(content, str) or not content.strip():
+                return "[Ошибка Ollama: ответ не содержит message.content]"
+
+            # Не показываем пользователю внутренний блок рассуждений DeepSeek-R1.
+            content = re.sub(
+                r"<think>.*?</think>", "", content,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+            content = re.sub(r"</?think>", "", content, flags=re.IGNORECASE)
+            content = content.strip()
+            if not content:
+                return "Ошибка клиента Ollama: пустой ответ модели."
+            return content
+        except requests.Timeout:
+            return "Ошибка клиента Ollama: превышено время ожидания."
+        except requests.RequestException as e:
+            return f"Ошибка клиента Ollama: {e}"
+        except ValueError as e:
+            return "Ошибка клиента Ollama: некорректный ответ сервиса."
 
     def count_tokens(self, text: str) -> int:
         """Оценка длины в токенах — та же логика, что и в GigaChatClient."""
-        raise NotImplementedError("П4: реализуйте подсчёт токенов")
+        return max(0, len(text) // 3)
 
 
 def build_client() -> LLMClient:
