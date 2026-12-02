@@ -46,6 +46,7 @@ class MCPTools:
         self._serving = self._submit(self._serve(server_script))
         self._submit(self._wait_ready()).result(timeout=timeout)
 
+
     # --- внутренняя механика ---
 
     def _spin(self) -> None:
@@ -62,7 +63,16 @@ class MCPTools:
         получается RuntimeError: стек ресурсов внутри опирается на cancel scope
         anyio, а тот обязан закрываться в той же задаче, в которой открыт.
         """
-        params = StdioServerParameters(command=sys.executable, args=[server_script])
+
+        # Исправляет баг с неправильной кодировкой строки query
+        import os
+        import sys
+        env = os.environ.copy()
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        params = StdioServerParameters(command=sys.executable, args=[server_script], env=env)
+        # params = StdioServerParameters(command=sys.executable, args=[server_script])
+
         async with AsyncExitStack() as stack:
             read, write = await stack.enter_async_context(stdio_client(params))
             self._session = await stack.enter_async_context(ClientSession(read, write))

@@ -24,6 +24,8 @@ orchestrator.py — ядро системы: конечный автомат, п
 на наборе фраз. Сквозной ответ появится на П4, память подключится на П5.
 """
 
+import config
+
 import logging
 
 import guardrails
@@ -183,8 +185,8 @@ class Orchestrator:
         # у облачного клиента count_tokens() — обращение к API, и поштучный подсчёт
         # добавлял бы к каждому вопросу столько сетевых запросов, сколько сообщений.
         prompt_size = self.llm.count_tokens("\n".join(m["content"] for m in messages))
-        log.info("Сессия %s: роль %s, чанков %d, промпт ~%d токенов",
-                 session_id, role, len(chunks), prompt_size)
+        log.info(f"Работает модель: %s", self.llm.model)
+        log.info("Сессия %s: роль %s, чанков %d, промпт ~%d токенов", session_id, role, len(chunks), prompt_size)
 
         answer = self.llm.generate(messages, temperature=role_config["temperature"])
 

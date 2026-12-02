@@ -51,8 +51,9 @@ def create_schema() -> None:
 
     Подсказка: SCHEMA выше уже написана — выполните её и не забудьте commit().
     """
-    # TODO (П5): выполнить SCHEMA
-    return None
+    with connect() as connection:
+        connection.execute(SCHEMA)
+        connection.commit()
 
 
 def save(session_id: str, role: str, content: str) -> None:
@@ -62,8 +63,14 @@ def save(session_id: str, role: str, content: str) -> None:
     Пользуйтесь параметрами запроса (?, ?, ?), а не конкатенацией строк —
     иначе получите SQL-инъекцию в дополнение к prompt-инъекции из П7.
     """
-    # TODO (П5): вставить реплику в messages
-    return None
+    with connect() as connection:
+        cursor = connection.cursor()
+        timestamp = datetime.now().isoformat(timespec="seconds")
+        cursor.execute(
+            "INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)",
+            (session_id, role, content, timestamp)
+        )
+        connection.commit()
 
 
 def window(session_id: str, n: int = config.MEMORY_WINDOW) -> list[Message]:
@@ -72,11 +79,18 @@ def window(session_id: str, n: int = config.MEMORY_WINDOW) -> list[Message]:
     Ловушка: ORDER BY id DESC LIMIT n даёт последние n, но в обратном порядке.
     Разверните результат перед возвратом, иначе LLM прочитает диалог задом наперёд.
     """
-    # TODO (П5): выбрать последние n сообщений сессии
-    return []
+    with connect() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT role, content, timestamp FROM messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+            (session_id, n))
+        history_rows = cursor.fetchall()[::-1]
+    return [Message(role=role, content=content, timestamp=timestamp) for role, content, timestamp in history_rows]
 
 
 def clear(session_id: str) -> None:
     """Удалить историю сессии. Нужна кнопке очистки в app.py (П6)."""
-    # TODO (П5): удалить реплики сессии
-    return None
+    with connect() as connection:
+        cursor = connection.cursor()
+        cursor.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+        connection.commit()

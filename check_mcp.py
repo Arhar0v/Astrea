@@ -2,8 +2,9 @@ from orchestrator import Orchestrator
 o = Orchestrator()
 for c in o.tools.search("Я потерял карту «#ВМЕСТОДЕНЕГ». Сколько стоит выдача новой карты?"):
     page = f" стр. {c.page}" if c.page else ""
-    print(f"{c.score:.3f} {c.source}{page} [{c.category}]")
+    print(f"{c.score:.3f} {c.source}{page} [{c.category}]:\n{c.text}\n")
 o.close()
+
 
 # import time
 # print("1. Начинаем...")

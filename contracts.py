@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 
-@dataclass
+@dataclass  # @dataclass генерирует __init__, __repr__, __eq__ и поля из аннотаций втоматически
 class Chunk:
     """Фрагмент документа из векторного индекса (П2)."""
     text: str

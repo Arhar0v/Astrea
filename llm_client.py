@@ -96,14 +96,15 @@ class OllamaClient:
             content = data.get("message", {}).get("content")
             if not isinstance(content, str) or not content.strip():
                 return "[Ошибка Ollama: ответ не содержит message.content]"
-
-            # Не показываем пользователю внутренний блок рассуждений DeepSeek-R1.
             content = re.sub(
                 r"<think>.*?</think>", "", content,
                 flags=re.IGNORECASE | re.DOTALL,
             )
             content = re.sub(r"</?think>", "", content, flags=re.IGNORECASE)
             content = content.strip()
+            # print("Сообщение, направленное в LLM:",)
+            # for i, msg in enumerate(messages):
+            #     print(f"{i}) {msg}")
             if not content:
                 return "Ошибка клиента Ollama: пустой ответ модели."
             return content
@@ -111,7 +112,7 @@ class OllamaClient:
             return "Ошибка клиента Ollama: превышено время ожидания."
         except requests.RequestException as e:
             return f"Ошибка клиента Ollama: {e}"
-        except ValueError as e:
+        except ValueError:
             return "Ошибка клиента Ollama: некорректный ответ сервиса."
 
     def count_tokens(self, text: str) -> int:
