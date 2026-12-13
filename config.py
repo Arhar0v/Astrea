@@ -41,6 +41,7 @@ GIGACHAT_MODEL = os.getenv("GIGACHAT_MODEL", "GigaChat")
 GIGACHAT_VERIFY_SSL = os.getenv("GIGACHAT_VERIFY_SSL", "false").lower() == "true"
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "deepseek-r1:1.5b")
+OLLAMA_TIMEOUT = 420
 
 # --- Экономика (П8) ---
 # Цена за 1 000 000 токенов в рублях. Тарифы меняются — подставьте актуальные

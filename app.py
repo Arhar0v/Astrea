@@ -21,6 +21,12 @@ app.py — веб-интерфейс на Streamlit.
     streamlit run app.py
 """
 
+import asyncio
+import sys
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+
 import uuid
 
 import streamlit as st
@@ -28,7 +34,7 @@ import streamlit as st
 import config
 from orchestrator import Orchestrator
 
-st.set_page_config(page_title="Справочный ассистент", page_icon="🔎")
+st.set_page_config(page_title="Справочный ассистент по карте <#ВМЕСТОДЕНЕГ>", page_icon="🔎")
 
 
 @st.cache_resource
@@ -46,8 +52,9 @@ if "history" not in st.session_state:
 orchestrator = get_orchestrator()
 
 # TODO (П6): замените заголовок и подсказку на свои
-st.title("Справочный ассистент")
-st.caption("Отвечает по загруженной базе знаний и ссылается на источники.")
+st.title("Справочный ассистент Астрея")
+st.caption("Отвечает на вопросы клиента по условиям договора потребительского кредита по карте <#ВМЕСТОДЕНЕГ> от "
+           "организации АО «Альфа-Банк» для физических лиц")
 
 # Готовая часть, не убирать: на офлайн-заглушке ответы выглядят осмысленно,
 # и без плашки это легко принять за работающую систему — в том числе на защите.
