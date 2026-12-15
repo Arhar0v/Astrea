@@ -32,6 +32,7 @@ test_suite.py — прогон Gold Dataset и оценка ответов пр�
 """
 
 import json
+import re
 import statistics
 import uuid
 from pathlib import Path
@@ -41,13 +42,92 @@ from orchestrator import Orchestrator
 
 DATASET = Path(__file__).parent / "gold_dataset.json"
 
-# TODO (П6): промпт-судья.
-# Он должен вернуть СТРОГО JSON с тремя оценками от 0 до 1 и коротким обоснованием:
-#   faithfulness     — ответ не противоречит найденным фрагментам и ничего не выдумывает
-#   answer_relevance — ответ отвечает именно на заданный вопрос
-#   context_precision— найденные фрагменты действительно относятся к вопросу
-# Требуйте JSON явно и покажите пример вывода — иначе разбирать будет нечего.
-JUDGE_PROMPT = """"""
+# Сохраняем найденные RAG-фрагменты для передачи судье.
+_LAST_RETRIEVED_CONTEXT = []
+
+_original_handle = Orchestrator.handle
+
+
+def _capture_handle(self, session_id: str, text: str) -> str:
+    """Выполняет обычный handle и сохраняет найденный контекст."""
+    global _LAST_RETRIEVED_CONTEXT
+
+    answer = _original_handle(self, session_id, text)
+
+    chunks = self._context.get(session_id, [])
+    _LAST_RETRIEVED_CONTEXT = [
+        {
+            "source": getattr(chunk, "source", ""),
+            "page": getattr(chunk, "page", ""),
+            "text": getattr(chunk, "text", str(chunk)),
+        }
+        for chunk in chunks
+    ]
+
+    return answer
+
+
+# Перехват действует только в рамках тестового модуля.
+Orchestrator.handle = _capture_handle
+
+JUDGE_PROMPT = """
+Ты — независимый эксперт по оценке качества RAG-систем.
+
+Оцени ответ системы по трем независимым метрикам:
+
+1. faithfulness (достоверность):
+   Насколько ответ подтверждается найденными контекстными фрагментами?
+   Оценивай только информацию, подтвержденную контекстом.
+   Выдуманные факты, неподтвержденные утверждения и противоречия
+   должны снижать оценку.
+
+2. answer_relevance (релевантность ответа):
+   Насколько ответ отвечает именно на вопрос пользователя?
+   Учитывай полноту, точность и отсутствие лишней информации.
+
+3. context_precision (точность контекста):
+   Насколько найденные фрагменты действительно полезны для ответа
+   на поставленный вопрос?
+   Релевантные фрагменты повышают оценку.
+   Нерелевантные, случайные и не относящиеся к вопросу фрагменты
+   снижают оценку.
+
+Шкала всех метрик: от 0.0 до 1.0.
+
+0.0 — очень плохо.
+0.5 — частично соответствует.
+1.0 — полностью соответствует.
+
+Эталонный ответ expected используй как ориентир правильного содержания,
+но не требуй буквального совпадения формулировок.
+
+ВАЖНО:
+- Оценивай каждую метрику независимо.
+- Не повышай faithfulness только за совпадение с expected:
+  утверждения должны подтверждаться контекстом.
+- Не путай answer_relevance и context_precision.
+- Если контекст не содержит необходимых доказательств,
+  снижай faithfulness.
+- Не придумывай информацию, которой нет в источниках.
+
+Верни СТРОГО JSON, без Markdown и дополнительного текста.
+
+Формат:
+{
+  "faithfulness": 0.95,
+  "answer_relevance": 0.90,
+  "context_precision": 0.85,
+  "comment": "Краткое обоснование оценок"
+}
+
+Пример:
+{
+  "faithfulness": 0.70,
+  "answer_relevance": 1.00,
+  "context_precision": 0.60,
+  "comment": "Ответ соответствует вопросу, но содержит неподтвержденное утверждение. Часть найденных фрагментов нерелевантна."
+}
+"""
 
 
 def judge(llm, question: str, answer: str, expected: str) -> dict:
@@ -57,7 +137,72 @@ def judge(llm, question: str, answer: str, expected: str) -> dict:
     Подсказка: модели любят обрамлять JSON в ```json ... ``` — снимите обрамление
     перед json.loads(), иначе разбор упадёт на первом же вопросе.
     """
-    raise NotImplementedError("П6: реализуйте вызов судьи и разбор вердикта")
+
+    context = _LAST_RETRIEVED_CONTEXT
+
+    context_text = "\n\n".join(
+        f"[Источник: {chunk['source']}, страница: {chunk['page']}]\n"
+        f"{chunk['text']}"
+        for chunk in context
+    )
+
+    if not context_text:
+        context_text = "Найденные фрагменты отсутствуют."
+
+    user_prompt = f"""
+    ВОПРОС ПОЛЬЗОВАТЕЛЯ:
+    {question}
+
+    ЭТАЛОННЫЙ ОТВЕТ:
+    {expected}
+
+    ОТВЕТ RAG-СИСТЕМЫ:
+    {answer}
+
+    НАЙДЕННЫЕ КОНТЕКСТНЫЕ ФРАГМЕНТЫ:
+    {context_text}
+
+    Оцени ответ по всем трем метрикам.
+    Верни только JSON в указанном формате.
+    """
+
+    messages = [
+        {"role": "system", "content": JUDGE_PROMPT},
+        {"role": "user", "content": user_prompt},
+    ]
+
+    raw = llm.generate(messages, temperature=0.0)
+
+    # Убираем возможное Markdown-обрамление JSON.
+    raw = raw.strip()
+    raw = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"\s*```$", "", raw)
+
+    # Извлекаем JSON даже если модель добавила лишний текст.
+    start = raw.find("{")
+    end = raw.rfind("}")
+
+    if start == -1 or end == -1 or end < start:
+        raise ValueError(f"Судья не вернул JSON: {raw}")
+
+    verdict = json.loads(raw[start:end + 1])
+
+    required = (
+        "faithfulness",
+        "answer_relevance",
+        "context_precision",
+    )
+
+    for metric in required:
+        if metric not in verdict:
+            raise ValueError(f"В вердикте отсутствует метрика {metric}")
+        score = float(verdict[metric])
+        if not 0.0 <= score <= 1.0:
+            raise ValueError(f"Некорректная оценка {metric}: {score}")
+        verdict[metric] = score
+
+    verdict["comment"] = str(verdict.get("comment", ""))
+    return verdict
 
 
 def run() -> None:
