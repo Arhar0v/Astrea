@@ -42,7 +42,8 @@ orchestrator.usage — отдельно вход и отдельно выход.
 
 import json
 import sys
-from dataclasses import asdict, dataclass
+import time
+from dataclasses import asdict, dataclass, field
 
 import config
 from orchestrator import Orchestrator
@@ -55,9 +56,9 @@ BASELINE = config.DATA_DIR / "finops_baseline.json"
 # Эталонный диалог: одинаковый до и после оптимизации, иначе замеры несравнимы.
 # ЗАМЕНИТЕ на вопросы своего домена, но потом не меняйте между двумя прогонами.
 REFERENCE_DIALOG = [
-    "ЗАМЕНИТЕ: первый вопрос по вашему домену",
-    "ЗАМЕНИТЕ: уточняющий вопрос, опирающийся на первый ответ",
-    "ЗАМЕНИТЕ: вопрос из другого раздела базы знаний",
+    "Могу ли я погасить кредит досрочно?",
+    "Я могу погасить кредит досрочно за первый год?",
+    "Что делать в случае просрочки платежа?",
 ]
 
 
@@ -68,10 +69,19 @@ class Measurement:
     turns: int
     prompt_tokens: int
     completion_tokens: int
+    elapsed_seconds: float = 0.0
+    response_times: list[float] = field(default_factory=list)
 
     @property
     def total_tokens(self) -> int:
         return self.prompt_tokens + self.completion_tokens
+
+    @property
+    def avg_response_seconds(self) -> float:
+        """Среднее время получения полного ответа на одну реплику."""
+        if self.response_times:
+            return sum(self.response_times) / len(self.response_times)
+        return self.elapsed_seconds / self.turns if self.turns else 0.0
 
     @property
     def cost(self) -> float:
@@ -100,15 +110,23 @@ def measure_dialog(label: str, questions: list[str] | None = None) -> Measuremen
     orchestrator = Orchestrator()
     session_id = f"finops:{label}"
 
+    response_times: list[float] = []
     try:
         for question in questions:
-            orchestrator.handle(session_id, question)
+            started_at = time.perf_counter()
+            answer = orchestrator.handle(session_id, question)
+            print(question)
+            print(answer)
+            response_times.append(time.perf_counter() - started_at)
+
         usage = orchestrator.usage
         return Measurement(
             label=label,
-            turns=len(usage),
+            turns=len(response_times),
             prompt_tokens=sum(u["prompt_tokens"] for u in usage),
             completion_tokens=sum(u["completion_tokens"] for u in usage),
+            elapsed_seconds=sum(response_times),
+            response_times=response_times,
         )
     finally:
         orchestrator.reset(session_id)
@@ -130,12 +148,27 @@ def estimate_tco(measurement: Measurement, dialogs_per_day: int,
     как допущение. Вторая: считайте вход и выход раздельно до самого конца, их
     цены отличаются в разы, и усреднение искажает результат.
     """
-    raise NotImplementedError("П8: реализуйте расчёт TCO")
+    if measurement.turns <= 0:
+        raise ValueError("В замере нет ни одной измеренной реплики")
+    if dialogs_per_day < 0 or turns_per_dialog < 0:
+        raise ValueError("Нагрузка не может быть отрицательной")
+
+    avg_reply_seconds = measurement.avg_response_seconds
+    per_dialog = avg_reply_seconds * turns_per_dialog
+    per_day = per_dialog * dialogs_per_day
+
+    return {
+        "avg_reply_seconds": avg_reply_seconds,
+        "per_dialog": per_dialog,
+        "per_day": per_day,
+        "per_month": per_day * 30,
+        "per_year": per_day * 365,
+    }
 
 
 def compare(before: Measurement, after: Measurement,
             dialogs_per_day: int, turns_per_dialog: int) -> None:
-    """Печать отчёта до/после. Готово, менять не нужно."""
+    """Печать сравнения времени инференса до и после оптимизации."""
     tco_before = estimate_tco(before, dialogs_per_day, turns_per_dialog)
     tco_after = estimate_tco(after, dialogs_per_day, turns_per_dialog)
 
@@ -145,24 +178,37 @@ def compare(before: Measurement, after: Measurement,
         return f"{(new - old) / old * 100:+.1f}%"
 
     print(f"\nСценарий: {dialogs_per_day} диалогов в сутки по {turns_per_dialog} реплик")
-    print(f"Тарифы: вход {config.PRICE_INPUT_PER_1M} ₽ / 1М, "
-          f"выход {config.PRICE_OUTPUT_PER_1M} ₽ / 1М")
-    if not (config.PRICE_INPUT_PER_1M or config.PRICE_OUTPUT_PER_1M):
-        print("ВНИМАНИЕ: тарифы в config.py нулевые — стоимость посчитается как ноль (П8).")
+    print("Модель расчёта: локальный инференс; стоимость токенов не учитывается.")
+    print(f"\n{'Показатель':<30}{before.label:>14}{after.label:>14}{'изменение':>14}")
 
-    print(f"\n{'':<22}{before.label:>16}{after.label:>16}{'изменение':>14}")
     rows = [
-        ("токенов на вход", before.prompt_tokens, after.prompt_tokens),
-        ("токенов на выход", before.completion_tokens, after.completion_tokens),
-        ("токенов всего", before.total_tokens, after.total_tokens),
+        ("реплик в замере", before.turns, after.turns, True),
+        ("токенов на вход (справочно)", before.prompt_tokens, after.prompt_tokens, True),
+        ("токенов на выход (справочно)", before.completion_tokens, after.completion_tokens, True),
+        ("время замера, сек", before.elapsed_seconds, after.elapsed_seconds, False),
+        ("среднее время ответа, сек", before.avg_response_seconds, after.avg_response_seconds, False),
     ]
-    for name, old, new in rows:
-        print(f"{name:<22}{old:>16,}{new:>16,}{delta(old, new):>14}")
+    for name, old, new, is_count in rows:
+        if is_count:
+            print(f"{name:<30}{old:>14,}{new:>14,}{delta(old, new):>14}")
+        else:
+            print(f"{name:<30}{old:>14.2f}{new:>14.2f}{delta(old, new):>14}")
 
-    for key, title in [("per_day", "рублей в сутки"), ("per_month", "рублей в месяц"),
-                       ("per_year", "рублей в год")]:
+    print("\nПрогноз суммарного последовательного времени инференса:")
+    for key, title in [
+        ("per_dialog", "на один диалог"),
+        ("per_day", "за сутки"),
+        ("per_month", "за 30 дней"),
+        ("per_year", "за 365 дней"),
+    ]:
         old, new = tco_before[key], tco_after[key]
-        print(f"{title:<22}{old:>16,.2f}{new:>16,.2f}{delta(old, new):>14}")
+        print(f"{title:<30}{old:>12.2f} сек{new:>12.2f} сек{delta(old, new):>12}")
+
+    print("\nТо же время в часах:")
+    for key, title in [("per_day", "за сутки"), ("per_month", "за 30 дней"),
+                       ("per_year", "за 365 дней")]:
+        old, new = tco_before[key] / 3600, tco_after[key] / 3600
+        print(f"{title:<30}{old:>12.2f} ч{new:>12.2f} ч{delta(old, new):>12}")
 
 
 if __name__ == "__main__":
@@ -180,8 +226,11 @@ if __name__ == "__main__":
     if baseline is None:
         baseline = measure_dialog("до")
         save_baseline(baseline)
-        print(f"Замер «до»: {baseline.turns} реплик, "
-              f"{baseline.prompt_tokens:,} на вход, {baseline.completion_tokens:,} на выход")
+        print(f"Замер «до»: {baseline.turns} реплик")
+        print(f"Время инференса: {baseline.elapsed_seconds:.2f} сек всего, "
+              f"{baseline.avg_response_seconds:.2f} сек в среднем на ответ")
+        print(f"Токены (справочно): {baseline.prompt_tokens:,} на вход, "
+              f"{baseline.completion_tokens:,} на выход")
         print(f"Сохранён в {BASELINE.name}.")
         print("Проведите одну оптимизацию и запустите finops.py снова — "
               "он снимет замер «после» и напечатает сравнение.")

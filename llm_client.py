@@ -94,6 +94,7 @@ class OllamaClient:
             response.raise_for_status()
             data = response.json()
             content = data.get("message", {}).get("content")
+            # print(content)
             if not isinstance(content, str) or not content.strip():
                 return "[Ошибка Ollama: ответ не содержит message.content]"
             content = re.sub(
